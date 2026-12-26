@@ -133,8 +133,19 @@
 والجالبُ ما زال يُعيد متنَها من مخبئه، فقراءتُه ليست شهادةً بحياة الرابط. ووُجدت
 لها نسخةٌ في أرشيف الإنترنت قُرئ متنُها فطابق ما نُشر، فأُحيل إليها مكانَ الأصل،
 وكُتب ذلك تحت المصدر في صفحة الكونغو برازافيل.
+
+وأسقطت مكتبةُ القوانين الأوروبية (eur-lex.europa.eu) ثلاثَ جَرْياتٍ في يومٍ واحد،
+كلَّ مرةٍ برابطٍ مختلفٍ من روابطها ردّ 404 وحدَه:
+
+  eli/reg/2017/2158/oj/eng ، ثم CELEX:32017R0870 ، ثم eli/reg/2015/2283/oj/eng
+
+وكان خادمُها في الجَرْيات نفسِها يُمهل المشغِّلَ أو يردّ 502 و503 على سائرها،
+والرابطُ الذي «مات» في جَرْيةٍ لم يمت في التي تليها. فهو خادمٌ مرهَق يُخطئ الرمز.
+فصار «الميت» يُعاد سؤالُه في آخر الجَرْية ثلاثًا متباعدة، ولا يُحكم بموته إلا إذا
+ثبت على 404 فيها كلِّها. ولم يُستثنَ مضيف: الميتُ حقًّا يثبت على موته فيُسقط الفحص.
 """
 
+import html
 import os
 import re
 import sys
@@ -158,6 +169,10 @@ TOLERATED = {401, 403, 405, 406, 418, 429, 999}
 # لخادمِ موقعٍ لم يُجبها؛ والسببُ في أول الملف.
 TRANSIENT = {500, 502, 503, 504, 520, 521, 522, 523, 524}
 RETRY_WAIT = 4
+
+# إعادةُ سؤال «الميت» في آخر الجَرْية: عددُ المرّات، والثواني قبل كلٍّ منها.
+CONFIRM_ROUNDS = 3
+CONFIRM_WAIT = 30
 
 
 def probe(url: str, method: str) -> int:
@@ -194,6 +209,27 @@ def check(url: str) -> tuple[str, str]:
     return ("unreachable", last)
 
 
+def confirm_dead(dead: list) -> tuple[list, list]:
+    """يعيد سؤالَ الروابط «الميتة» في جولاتٍ متباعدة، ويفرزها: (ثابتٌ موتُه، عارض).
+
+    والانتظارُ مرةٌ لكل جولةٍ لا لكل رابط، فلا يطول الفحصُ بكثرتها.
+    """
+    doubtful = []
+    for _ in range(CONFIRM_ROUNDS):
+        if not dead:
+            break
+        time.sleep(CONFIRM_WAIT)
+        still = []
+        for url, detail, pages in dead:
+            state, again = check(url)
+            if state == "dead":
+                still.append((url, again, pages))
+            else:
+                doubtful.append((url, f"{detail} ثم {again}"))
+        dead = still
+    return dead, doubtful
+
+
 def annotate(url: str, detail: str, pages: list[str]) -> str:
     """سطرُ «أمرِ سَيرِ عمل» يجعل الرابطَ الميت تعليقًا على الجَرْية.
 
@@ -219,6 +255,7 @@ def main() -> int:
     urls: dict[str, set[str]] = {}
     for page in sorted(ROOT.rglob("*.html")):
         for url in LINK.findall(page.read_text(encoding="utf-8")):
+            url = html.unescape(url)  # «&amp;» في السمة هي «&» في العنوان
             if mine and url.startswith(mine):
                 continue
             urls.setdefault(url, set()).add(page.relative_to(ROOT).as_posix())
@@ -238,6 +275,10 @@ def main() -> int:
             unreachable.append((url, detail))
 
     print(f"\nفُحص {len(urls)} رابطًا خارجيًا.")
+
+    dead, doubtful = confirm_dead(dead)
+    for url, detail in doubtful:
+        print(f"  ? عارضٌ لم يثبت: {url} ({detail})")
 
     for url, detail, pages in dead:
         print(f"رابط ميت: {url} ({detail}) في {', '.join(pages)}", file=sys.stderr)

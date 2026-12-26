@@ -49,6 +49,26 @@ for name, replies, want in CASES:
     bad += 0 if ok else 1
     print(f"  {'✓' if ok else '✗'} {name}: {got} ({detail})")
 
+# وإعادةُ سؤال «الميت»: الثابتُ يبقى ميتًا، والعارضُ يخرج
+cel.CONFIRM_WAIT = 0
+for name, replies, want in [
+    ("404 يثبت في الجولات كلِّها → ميت", [404] * 6, (1, 0)),
+    ("404 ثم 200 → عارض", [200], (0, 1)),
+    ("404 ثم 503 → عارض", [503, 503, 503], (0, 1)),
+    ("404 مرّتين ثم 200 → عارض", [404, 404, 404, 404, 200], (0, 1)),
+]:
+    seq = list(replies)
+    def probe(url, method, seq=seq):
+        code = seq.pop(0)
+        if code >= 300:
+            raise urllib.error.HTTPError(url, code, "x", None, None)
+        return code
+    cel.probe = probe
+    still, doubtful = cel.confirm_dead([("https://example.invalid/x", "HTTP 404", ["p"])])
+    ok = (len(still), len(doubtful)) == want and not seq
+    bad += 0 if ok else 1
+    print(f"  {'✓' if ok else '✗'} {name}")
+
 # وتعليقُ الجَرْية: يُكتب داخل بيئة GitHub وحدها، ولا يُكتب خارجَها
 import os
 
